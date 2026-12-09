@@ -226,9 +226,7 @@ function SidebarContent({ pathname, setIsMobileMenuOpen, logout, profile, change
       await logout();
     } finally {
       if (typeof window !== "undefined") {
-        window.location.href = "/login";
-      } else {
-        router.push("/login");
+        window.location.replace("/login");
       }
     }
   };

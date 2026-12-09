@@ -87,9 +87,9 @@ function CalendarContent() {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push("/login");
+      window.location.replace("/login");
     }
-  }, [user, authLoading, router]);
+  }, [user, authLoading]);
 
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(new Date());

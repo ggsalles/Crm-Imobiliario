@@ -208,9 +208,9 @@ export default function DealDetailPage() {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push("/login");
+      window.location.replace("/login");
     }
-  }, [user, authLoading, router]);
+  }, [user, authLoading]);
 
   useEffect(() => {
     async function init() {

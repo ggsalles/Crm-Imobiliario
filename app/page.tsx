@@ -315,12 +315,12 @@ function DashboardContent() {
   useEffect(() => {
     if (!authLoading) {
       if (!user) {
-        router.push("/login");
+        window.location.replace("/login");
       } else {
         setLoading(false);
       }
     }
-  }, [user, authLoading, router]);
+  }, [user, authLoading]);
 
   useEffect(() => {
     if (!user || !profile) return;

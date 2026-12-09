@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
-import { useRouter } from "next/navigation";
 import { 
   Lock, 
   Loader2, 
@@ -22,7 +21,6 @@ export default function ResetPasswordPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [isReady, setIsReady] = useState(false);
-  const router = useRouter();
 
   useEffect(() => {
     // Check if we are in a recovery flow
@@ -35,18 +33,18 @@ export default function ResetPasswordPage() {
           // If no session, they might have landed here without a valid token
           // Usually Supabase sets the session if the token in hash is valid
           toast.error("Link de redefinição inválido ou expirado.");
-          router.push("/login");
+          window.location.replace("/login");
         } else {
           setIsReady(true);
         }
       } catch {
         toast.error("Link de redefinição inválido ou expirado.");
-        router.push("/login");
+        window.location.replace("/login");
       }
     };
 
     checkSession();
-  }, [router]);
+  }, []);
 
   const handleReset = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,7 +68,7 @@ export default function ResetPasswordPage() {
       if (error) throw error;
 
       toast.success("Senha redefinida com sucesso!");
-      router.push("/login");
+      window.location.replace("/login");
     } catch (error: any) {
       toast.error(error.message || "Erro ao redefinir senha.");
     } finally {

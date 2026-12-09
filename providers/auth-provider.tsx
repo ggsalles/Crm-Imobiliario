@@ -555,7 +555,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(null);
           setProfile(null);
           toast.warning(`Sua sessão expirou devido a ${minutes} minutos de inatividade. Por favor, entre novamente.`);
-          router.push("/login");
+          window.location.replace("/login");
         });
       }
     }, 5000); // Check once every 5 seconds

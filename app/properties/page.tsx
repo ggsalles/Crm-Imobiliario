@@ -183,7 +183,7 @@ ${brokerSignature}Estou à disposição para agendarmos uma visita e simularmos 
   // Auth protection & Realtime subscriptions
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push("/login");
+      window.location.replace("/login");
       return;
     }
 

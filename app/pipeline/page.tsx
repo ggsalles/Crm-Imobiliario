@@ -152,7 +152,7 @@ export default function PipelinePage() {
   // Sincronização e Subscrição em Tempo Real
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push("/login");
+      window.location.replace("/login");
       return;
     }
 

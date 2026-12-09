@@ -70,9 +70,9 @@ function MessagesContent() {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push("/login");
+      window.location.replace("/login");
     }
-  }, [user, authLoading, router]);
+  }, [user, authLoading]);
 
   // Sincronização de conversas
   useEffect(() => {

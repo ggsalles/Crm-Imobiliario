@@ -77,9 +77,9 @@ export default function ActivitiesPage() {
 
   useEffect(() => {
     if (!authLoading && !user) {
-      router.push("/login");
+      window.location.replace("/login");
     }
-  }, [user, authLoading, router]);
+  }, [user, authLoading]);
 
   useEffect(() => {
     if (!user || !profile) return;
