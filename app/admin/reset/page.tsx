@@ -3,36 +3,31 @@
 export const dynamic = 'force-dynamic';
 
 import { useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import { useAuth } from "@/providers/auth-provider";
-import { 
-  Building2, 
-  Trash2, 
-  AlertTriangle, 
-  ShieldAlert, 
-  CheckCircle2, 
-  RotateCcw, 
-  Calendar, 
-  Kanban, 
-  Users, 
-  Home, 
-  MessageSquare, 
-  Target, 
-  FileText, 
-  UserMinus, 
-  ShieldCheck, 
-  ArrowLeft,
+import {
+  Building2,
+  Trash2,
+  AlertTriangle,
+  CheckCircle2,
+  RotateCcw,
+  Calendar,
+  Kanban,
+  Users,
+  Home,
+  MessageSquare,
+  Target,
+  FileText,
+  UserMinus,
+  ShieldCheck,
   RefreshCw,
   Loader2,
   Lock,
-  Flame,
-  Check,
   X
 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch, getTenants, clearLocalCache, forceDataResync } from "@/lib/db";
 import Link from "next/link";
-import { PLATFORM_ADMIN_EMAIL } from "@/lib/constants";
+import { DEFAULT_TENANT_ID, PLATFORM_ADMIN_EMAIL } from "@/lib/constants";
 import { Sidebar } from "@/components/sidebar";
 
 interface EntityOption {
@@ -112,20 +107,23 @@ const ENTITY_OPTIONS: EntityOption[] = [
   {
     id: "members",
     name: "Usuários (Membros / Equipe)",
-    description: "Exclui corretores e membros da equipe (preserva seu usuário e administradores).",
+    description: "Remove corretores exclusivos desta empresa (preserva Master, Admins e usuários compartilhados com outras imobiliárias).",
     icon: UserMinus,
     defaultChecked: true,
     color: "text-red-500 bg-red-500/10 border-red-500/20"
   }
 ];
 
+function normalizeLabel(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 export default function AdminResetPage() {
-  const router = useRouter();
   const { user, profile, loading: authLoading } = useAuth();
 
   const [tenants, setTenants] = useState<{ id: string; name: string }[]>([]);
-  const [selectedScope, setSelectedScope] = useState<"current" | "all">("current");
   const [selectedTenantId, setSelectedTenantId] = useState<string>("");
+  const [resolvedTenantName, setResolvedTenantName] = useState<string>("");
   const [selectedEntities, setSelectedEntities] = useState<string[]>(
     ENTITY_OPTIONS.map((e) => e.id)
   );
@@ -161,28 +159,34 @@ export default function AdminResetPage() {
     }
   }, [isMaster, profile?.tenantId]);
 
-  // Carrega contagens do banco
+  // Carrega contagens estritamente do tenant selecionado
   const fetchCounts = useCallback(async () => {
-    if (!isMaster) return;
+    if (!isMaster || !selectedTenantId) return;
     setIsLoadingCounts(true);
     try {
-      const url = `/api/admin/reset?scope=${selectedScope}&tenantId=${selectedTenantId}`;
+      const url = `/api/admin/reset?tenantId=${encodeURIComponent(selectedTenantId)}`;
       const res = await apiFetch(url);
       if (res && res.counts) {
         setCounts(res.counts);
       }
+      if (res && typeof res.tenantName === "string") {
+        setResolvedTenantName(res.tenantName);
+      }
     } catch (err: any) {
       console.warn("Erro ao buscar contagens:", err);
+      toast.error(err?.message || "Não foi possível consultar os contadores desta imobiliária.");
     } finally {
       setIsLoadingCounts(false);
     }
-  }, [isMaster, selectedScope, selectedTenantId]);
+  }, [isMaster, selectedTenantId]);
 
   useEffect(() => {
-    if (selectedTenantId || selectedScope === "all") {
+    if (selectedTenantId) {
+      setCounts({});
+      setResolvedTenantName("");
       fetchCounts();
     }
-  }, [selectedTenantId, selectedScope, fetchCounts]);
+  }, [selectedTenantId, fetchCounts]);
 
   const toggleEntity = (id: string) => {
     setSelectedEntities((prev) =>
@@ -198,20 +202,34 @@ export default function AdminResetPage() {
     setSelectedEntities([]);
   };
 
+  const currentTenantObj = tenants.find((t) => t.id === selectedTenantId);
+  const targetTenantName = resolvedTenantName || currentTenantObj?.name || "";
+
   const handleOpenConfirmModal = () => {
+    if (!selectedTenantId || !targetTenantName) {
+      toast.error("Selecione uma imobiliária válida antes de prosseguir.");
+      return;
+    }
     if (selectedEntities.length === 0) {
       toast.error("Selecione pelo menos uma área para limpar.");
       return;
     }
     setConfirmInput("");
+    setExecutionResult(null);
     setIsConfirmModalOpen(true);
   };
 
-  const isConfirmationValid = confirmInput.trim().toUpperCase().replace(/\s+/g, " ") === "ZERAR TUDO";
+  const isConfirmationValid =
+    Boolean(targetTenantName) &&
+    normalizeLabel(confirmInput) === normalizeLabel(targetTenantName);
 
   const handleExecuteReset = async () => {
+    if (!selectedTenantId || !targetTenantName) {
+      toast.error("Imobiliária alvo inválida.");
+      return;
+    }
     if (!isConfirmationValid) {
-      toast.error('Digite "ZERAR TUDO" para autorizar a limpeza.');
+      toast.error(`Digite exatamente "${targetTenantName}" para autorizar a limpeza.`);
       return;
     }
 
@@ -221,16 +239,15 @@ export default function AdminResetPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          confirmationText: "ZERAR TUDO",
-          scope: selectedScope,
-          tenantId: selectedScope === "current" ? selectedTenantId : undefined,
+          confirmationTenantName: confirmInput.trim(),
+          tenantId: selectedTenantId,
           entities: selectedEntities
         })
       });
 
       if (res.success) {
         setExecutionResult(res);
-        toast.success("Limpeza concluída com sucesso!");
+        toast.success(`Limpeza isolada de "${targetTenantName}" concluída com sucesso!`);
         clearLocalCache();
         forceDataResync();
         if (typeof window !== 'undefined') {
@@ -288,7 +305,7 @@ export default function AdminResetPage() {
     );
   }
 
-  const currentTenantObj = tenants.find((t) => t.id === selectedTenantId);
+  const sharedProtectedCount = counts.sharedMembersProtected || 0;
 
   return (
     <div className="flex h-screen bg-background text-foreground overflow-hidden">
@@ -306,10 +323,10 @@ export default function AdminResetPage() {
               </div>
               <h1 className="text-2xl font-black tracking-tight text-foreground flex items-center gap-2.5">
                 <RotateCcw className="w-6 h-6 text-rose-500" />
-                Script de Limpeza do CRM
+                Limpeza Isolada de Imobiliária
               </h1>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Área exclusiva para reinicializar os dados de demonstração e testes operacionais.
+                Área exclusiva para reinicializar os dados de uma única imobiliária selecionada com isolamento estrito.
               </p>
             </div>
 
@@ -317,8 +334,8 @@ export default function AdminResetPage() {
               <button
                 type="button"
                 onClick={fetchCounts}
-                disabled={isLoadingCounts}
-                className="px-3 py-1.5 border border-border bg-card rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+                disabled={isLoadingCounts || !selectedTenantId}
+                className="px-3 py-1.5 border border-border bg-card rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-50"
                 title="Atualizar contagem de registros"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCounts ? "animate-spin" : ""}`} />
@@ -335,87 +352,64 @@ export default function AdminResetPage() {
             <AlertTriangle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
             <div className="space-y-1 text-xs">
               <h4 className="font-bold text-amber-500 text-sm">
-                Atenção: Ação Irreversível de Testes
+                Atenção: Ação Irreversível com Isolamento Estrito
               </h4>
               <p className="text-muted-foreground leading-relaxed">
-                Este script remove os dados operacionais das tabelas selecionadas. Use para deixar a imobiliária 100% limpa para um novo ciclo de demonstração.
+                Este procedimento remove permanentemente apenas os registros vinculados ao <strong>Tenant ID exato</strong> selecionado abaixo. A limpeza global foi desativada por segurança — nenhuma outra imobiliária será afetada.
               </p>
             </div>
           </div>
 
-          {/* Passo 1: Definição de Escopo */}
+          {/* Passo 1: Imobiliária Alvo */}
           <section className="bg-card rounded-2xl border border-border p-5 space-y-4 shadow-xs">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
                 <span className="w-6 h-6 rounded-lg bg-primary/10 text-primary text-xs flex items-center justify-center font-bold">1</span>
-                Escopo da Limpeza
+                Selecione a Imobiliária Alvo (Isolamento Único)
               </h2>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Modo Global Bloqueado
+              </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label 
-                className={`p-4 rounded-xl border cursor-pointer transition-all flex items-start gap-3 ${
-                  selectedScope === "current" 
-                    ? "bg-primary/5 border-primary ring-1 ring-primary/20" 
-                    : "bg-muted/20 border-border hover:bg-muted/40"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="scope"
-                  value="current"
-                  checked={selectedScope === "current"}
-                  onChange={() => setSelectedScope("current")}
-                  className="mt-0.5 text-primary accent-primary cursor-pointer"
-                />
-                <div className="space-y-1">
-                  <p className="text-xs font-bold text-foreground">Imobiliária Específica (Recomendado)</p>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    Limpa apenas os dados vinculados à imobiliária selecionada abaixo.
-                  </p>
-                  {selectedScope === "current" && (
-                    <div className="pt-2">
-                      <select
-                        value={selectedTenantId}
-                        onChange={(e) => setSelectedTenantId(e.target.value)}
-                        className="w-full px-2.5 py-1.5 bg-background border border-border rounded-lg text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
-                      >
-                        {tenants.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} ({t.id.slice(0, 8)}...)
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
+            <div className="p-4 rounded-xl border border-primary/30 bg-primary/5 space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
+                <div className="space-y-1.5">
+                  <label htmlFor="tenant-select" className="text-xs font-bold text-foreground block">
+                    Imobiliária que terá os dados limpos
+                  </label>
+                  <select
+                    id="tenant-select"
+                    value={selectedTenantId}
+                    onChange={(e) => setSelectedTenantId(e.target.value)}
+                    className="w-full px-3 py-2 bg-background border border-border rounded-lg text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  >
+                    {tenants.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.id.slice(0, 8)}...)
+                      </option>
+                    ))}
+                  </select>
                 </div>
-              </label>
 
-              <label 
-                className={`p-4 rounded-xl border cursor-pointer transition-all flex items-start gap-3 ${
-                  selectedScope === "all" 
-                    ? "bg-rose-500/5 border-rose-500 ring-1 ring-rose-500/20" 
-                    : "bg-muted/20 border-border hover:bg-muted/40"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="scope"
-                  value="all"
-                  checked={selectedScope === "all"}
-                  onChange={() => setSelectedScope("all")}
-                  className="mt-0.5 text-rose-500 accent-rose-500 cursor-pointer"
-                />
-                <div className="space-y-1">
-                  <p className="text-xs font-bold text-rose-500 flex items-center gap-1.5">
-                    <Flame className="w-3.5 h-3.5" />
-                    Todas as Imobiliárias (Global)
-                  </p>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    Aplica a limpeza em todas as imobiliárias cadastradas no sistema simultaneamente.
-                  </p>
+                {selectedTenantId && (
+                  <div className="p-2.5 rounded-lg bg-background/80 border border-border space-y-0.5">
+                    <p className="text-[10px] uppercase tracking-wider font-bold text-muted-foreground">
+                      Tenant ID Alvo (Filtro Estrito)
+                    </p>
+                    <p className="text-xs font-mono font-bold text-foreground break-all">
+                      {selectedTenantId}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {selectedTenantId === DEFAULT_TENANT_ID && (
+                <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-600 dark:text-amber-400 leading-relaxed">
+                  <strong>Nota:</strong> Esta é a imobiliária padrão interna do sistema (fallback). Para oferecer um ambiente de teste a um novo cliente ou prospect, recomenda-se criar uma nova imobiliária dedicada em <strong>Gestão SaaS & Cobrança</strong>.
                 </div>
-              </label>
+              )}
             </div>
           </section>
 
@@ -450,6 +444,7 @@ export default function AdminResetPage() {
                 const Icon = ent.icon;
                 const isChecked = selectedEntities.includes(ent.id);
                 const count = counts[ent.id] !== undefined ? counts[ent.id] : null;
+                const extraImagesCount = ent.id === "properties" ? counts.images || 0 : 0;
 
                 return (
                   <div
@@ -464,7 +459,7 @@ export default function AdminResetPage() {
                     <input
                       type="checkbox"
                       checked={isChecked}
-                      onChange={() => {}} // handled by div
+                      onChange={() => {}}
                       className="mt-1 rounded border-border text-primary focus:ring-primary/20 w-4 h-4 cursor-pointer accent-primary"
                     />
                     <div className="flex-1 min-w-0">
@@ -482,6 +477,16 @@ export default function AdminResetPage() {
                       <p className="text-[10.5px] text-muted-foreground leading-snug line-clamp-2">
                         {ent.description}
                       </p>
+                      {extraImagesCount > 0 && (
+                        <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
+                          + {extraImagesCount} {extraImagesCount === 1 ? "foto vinculada" : "fotos vinculadas"}
+                        </p>
+                      )}
+                      {ent.id === "members" && sharedProtectedCount > 0 && (
+                        <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
+                          {sharedProtectedCount} compartilhado{sharedProtectedCount === 1 ? "" : "s"} protegido{sharedProtectedCount === 1 ? "" : "s"} (apenas desvincular)
+                        </p>
+                      )}
                     </div>
                   </div>
                 );
@@ -497,21 +502,21 @@ export default function AdminResetPage() {
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div className="p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-1">
-                <p className="font-bold text-emerald-500">🛡️ Conta Master</p>
+                <p className="font-bold text-emerald-500">Outras Imobiliárias & Compartilhados</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Seu login <strong>{PLATFORM_ADMIN_EMAIL}</strong> e os perfis administradores gerais nunca são deletados.
+                  Dados de outras empresas nunca são tocados. Usuários que também atuam em outra imobiliária são apenas desvinculados desta empresa e jamais excluídos.
                 </p>
               </div>
               <div className="p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-1">
-                <p className="font-bold text-emerald-500">🏢 Estrutura da Imobiliária</p>
+                <p className="font-bold text-emerald-500">Conta Master & Administradores</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Registro da empresa (CNPJ, nome, slug, logotipo e configurações básicas) continua intacto.
+                  Seu login <strong>{PLATFORM_ADMIN_EMAIL}</strong> e os perfis administradores nunca são deletados.
                 </p>
               </div>
               <div className="p-3 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-1">
-                <p className="font-bold text-emerald-500">💳 Gestão SaaS & Licenças</p>
+                <p className="font-bold text-emerald-500">Empresa & Gestão SaaS</p>
                 <p className="text-[11px] text-muted-foreground">
-                  Planos contratados, faturas, chave PIX e limites de usuários continuam configurados.
+                  Registro da imobiliária (CNPJ, nome, slug, logotipo), planos, faturas, chave PIX e licenças permanecem intactos.
                 </p>
               </div>
             </div>
@@ -528,7 +533,7 @@ export default function AdminResetPage() {
             <button
               type="button"
               onClick={handleOpenConfirmModal}
-              disabled={selectedEntities.length === 0}
+              disabled={selectedEntities.length === 0 || !selectedTenantId || isLoadingCounts}
               className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 active:scale-[0.98] text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-rose-600/20 flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
               <Trash2 className="w-4 h-4" />
@@ -551,7 +556,7 @@ export default function AdminResetPage() {
                 <div>
                   <h3 className="font-bold text-sm text-foreground">Confirmação Crítica</h3>
                   <p className="text-[10px] uppercase tracking-wider font-bold text-rose-500">
-                    Ação definitiva de limpeza
+                    Limpeza isolada de uma única imobiliária
                   </p>
                 </div>
               </div>
@@ -569,50 +574,58 @@ export default function AdminResetPage() {
             {/* Conteúdo */}
             <div className="p-5 space-y-4 text-xs">
               <div className="p-3 bg-muted/40 rounded-xl space-y-1.5 border border-border">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-muted-foreground">Escopo:</span>
-                  <span className="font-bold text-foreground">
-                    {selectedScope === "current"
-                      ? `Imobiliária "${currentTenantObj?.name || selectedTenantId}"`
-                      : "Todas as Imobiliárias (Global)"}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-muted-foreground">Imobiliária alvo:</span>
+                  <span className="font-bold text-foreground text-right">
+                    {targetTenantName}
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-muted-foreground">Tenant ID:</span>
+                  <span className="font-mono text-[10.5px] font-bold text-muted-foreground text-right break-all">
+                    {selectedTenantId}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-muted-foreground">Áreas selecionadas:</span>
                   <span className="font-bold text-rose-500">
                     {selectedEntities.length} de {ENTITY_OPTIONS.length} áreas
                   </span>
                 </div>
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/60">
+                  <span className="font-semibold text-muted-foreground">Isolamento:</span>
+                  <span className="font-bold text-emerald-500">
+                    Estrito (outras empresas intactas)
+                  </span>
+                </div>
               </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-foreground block">
-                    Para confirmar, digite exatamente <strong className="text-rose-500 select-all font-mono">ZERAR TUDO</strong>:
+              {!executionResult && (
+                <div className="space-y-2">
+                  <label htmlFor="confirm-tenant-input" className="text-[11px] font-bold text-foreground block leading-relaxed">
+                    Para confirmar que está limpando a imobiliária correta, digite manualmente o nome exato abaixo:
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmInput("ZERAR TUDO")}
-                    className="text-[11px] font-bold text-rose-500 hover:text-rose-400 hover:underline cursor-pointer bg-rose-500/10 px-2 py-0.5 rounded-md"
-                  >
-                    Auto-preencher
-                  </button>
+                  <div className="px-3 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-center font-mono text-xs font-bold text-rose-500 select-all">
+                    {targetTenantName}
+                  </div>
+                  <input
+                    id="confirm-tenant-input"
+                    type="text"
+                    autoFocus
+                    autoComplete="off"
+                    placeholder={`Digite "${targetTenantName}"`}
+                    value={confirmInput}
+                    onChange={(e) => setConfirmInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && isConfirmationValid && !isExecuting) {
+                        e.preventDefault();
+                        handleExecuteReset();
+                      }
+                    }}
+                    className="w-full px-3 py-2 bg-background border border-border rounded-xl text-xs font-semibold text-center focus:outline-none focus:ring-2 focus:ring-rose-500/30 text-foreground placeholder:text-muted-foreground/50"
+                  />
                 </div>
-                <input
-                  type="text"
-                  autoFocus
-                  placeholder="ZERAR TUDO"
-                  value={confirmInput}
-                  onChange={(e) => setConfirmInput(e.target.value.toUpperCase())}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && isConfirmationValid && !isExecuting) {
-                      e.preventDefault();
-                      handleExecuteReset();
-                    }
-                  }}
-                  className="w-full px-3 py-2 bg-background border border-border rounded-xl text-xs font-mono font-bold text-center tracking-widest focus:outline-none focus:ring-2 focus:ring-rose-500/30 text-rose-500 placeholder:text-muted-foreground/40"
-                />
-              </div>
+              )}
 
               {executionResult && (
                 <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl space-y-1.5">
@@ -622,11 +635,20 @@ export default function AdminResetPage() {
                   </p>
                   <div className="text-[11px] text-muted-foreground space-y-0.5">
                     {Object.entries(executionResult.results || {}).map(([key, val]: [string, any]) => (
-                      <div key={key} className="flex justify-between">
+                      <div key={key} className="flex justify-between gap-2">
                         <span className="capitalize">{key}:</span>
-                        <span className="font-mono font-bold text-foreground">
-                          {val.deleted} removidos
-                        </span>
+                        {val.error ? (
+                          <span className="font-mono font-bold text-rose-500 text-right">
+                            Erro: {val.error}
+                          </span>
+                        ) : (
+                          <span className="font-mono font-bold text-foreground text-right">
+                            {val.deleted} removidos
+                            {typeof val.protected === "number" && val.protected > 0
+                              ? ` (${val.protected} protegido${val.protected === 1 ? "" : "s"})`
+                              : ""}
+                          </span>
+                        )}
                       </div>
                     ))}
                   </div>
