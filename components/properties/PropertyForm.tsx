@@ -24,7 +24,8 @@ import {
 import { recordAuditEvent } from "@/lib/audit";
 import { PropertyValuationCard, ValuationResult } from "@/components/PropertyValuationCard";
 import { toast } from "sonner";
-import { applyWatermarkToImage } from "@/lib/watermark";
+import { applyWatermarkToImage, deriveWatermarkBrand } from "@/lib/watermark";
+import { useAuth } from "@/providers/auth-provider";
 
 import { PropertyBasicFields } from "./form/PropertyBasicFields";
 import { validateReferenceCodeStructure, normalizeReferenceCode } from "@/lib/reference-codes";
@@ -51,6 +52,8 @@ export function PropertyForm({
   onCancel,
   onSuccess,
 }: PropertyFormProps) {
+  const { profile, tenantName } = useAuth();
+  const activeTenantId = profile?.tenantId || "default";
   const formRef = useRef<HTMLFormElement | null>(null);
   const isSubmittingRef = useRef(false);
   const lastEnterPressRef = useRef<number>(0);
@@ -230,10 +233,121 @@ export function PropertyForm({
     return () => unsub();
   }, []);
 
-  // Marca d'água automática para fotos
+  // Marca d'água automática dinâmica por imobiliária (com persistência local por tenant apenas ao customizar)
   const [applyWatermark, setApplyWatermark] = useState(true);
-  const [watermarkCompany, setWatermarkCompany] = useState("Chiarelli");
+  const [watermarkCompany, setWatermarkCompany] = useState("");
+  const [watermarkSubtitle, setWatermarkSubtitle] = useState("IMÓVEIS");
   const [watermarkPosition, setWatermarkPosition] = useState<'center' | 'bottom-right' | 'bottom-left' | 'top-right'>('center');
+
+  const persistWatermarkConfig = useCallback(
+    (next: {
+      applyWatermark: boolean;
+      companyName: string;
+      subtitle: string;
+      position: 'center' | 'bottom-right' | 'bottom-left' | 'top-right';
+    }) => {
+      if (typeof window === "undefined") return;
+      try {
+        localStorage.setItem(`crm_wm_cfg_${activeTenantId}`, JSON.stringify(next));
+      } catch {
+        // Ignora erro de escrita no localStorage
+      }
+    },
+    [activeTenantId]
+  );
+
+  useEffect(() => {
+    const derived = deriveWatermarkBrand(tenantName);
+    const storageKey = `crm_wm_cfg_${activeTenantId}`;
+    let loaded = false;
+
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (typeof parsed.applyWatermark === "boolean") setApplyWatermark(parsed.applyWatermark);
+          setWatermarkCompany(
+            typeof parsed.companyName === "string" && parsed.companyName.trim()
+              ? parsed.companyName
+              : derived.companyName
+          );
+          setWatermarkSubtitle(
+            typeof parsed.subtitle === "string" ? parsed.subtitle : derived.subtitle
+          );
+          if (
+            parsed.position === "center" ||
+            parsed.position === "bottom-right" ||
+            parsed.position === "bottom-left" ||
+            parsed.position === "top-right"
+          ) {
+            setWatermarkPosition(parsed.position);
+          }
+          loaded = true;
+        }
+      } catch {
+        // Ignora erro de parse do localStorage
+      }
+    }
+
+    if (!loaded) {
+      setWatermarkCompany(derived.companyName);
+      setWatermarkSubtitle(derived.subtitle);
+      setWatermarkPosition("center");
+    }
+  }, [activeTenantId, tenantName]);
+
+  const handleSetApplyWatermark = useCallback(
+    (val: boolean) => {
+      setApplyWatermark(val);
+      persistWatermarkConfig({
+        applyWatermark: val,
+        companyName: watermarkCompany,
+        subtitle: watermarkSubtitle,
+        position: watermarkPosition,
+      });
+    },
+    [persistWatermarkConfig, watermarkCompany, watermarkSubtitle, watermarkPosition]
+  );
+
+  const handleSetWatermarkCompany = useCallback(
+    (val: string) => {
+      setWatermarkCompany(val);
+      persistWatermarkConfig({
+        applyWatermark,
+        companyName: val,
+        subtitle: watermarkSubtitle,
+        position: watermarkPosition,
+      });
+    },
+    [persistWatermarkConfig, applyWatermark, watermarkSubtitle, watermarkPosition]
+  );
+
+  const handleSetWatermarkSubtitle = useCallback(
+    (val: string) => {
+      setWatermarkSubtitle(val);
+      persistWatermarkConfig({
+        applyWatermark,
+        companyName: watermarkCompany,
+        subtitle: val,
+        position: watermarkPosition,
+      });
+    },
+    [persistWatermarkConfig, applyWatermark, watermarkCompany, watermarkPosition]
+  );
+
+  const handleSetWatermarkPosition = useCallback(
+    (val: 'center' | 'bottom-right' | 'bottom-left' | 'top-right') => {
+      setWatermarkPosition(val);
+      persistWatermarkConfig({
+        applyWatermark,
+        companyName: watermarkCompany,
+        subtitle: watermarkSubtitle,
+        position: val,
+      });
+    },
+    [persistWatermarkConfig, applyWatermark, watermarkCompany, watermarkSubtitle]
+  );
 
   const [notesInput, setNotesInput] = useState("");
   const [descriptionInput, setDescriptionInput] = useState("");
@@ -461,9 +575,10 @@ export function PropertyForm({
             let fileToUpload = file;
             if (applyWatermark) {
               try {
+                const derivedBrand = deriveWatermarkBrand(tenantName);
                 fileToUpload = await applyWatermarkToImage(file, {
-                  companyName: watermarkCompany || "Chiarelli",
-                  subtitle: "IMÓVEIS",
+                  companyName: watermarkCompany.trim() || derivedBrand.companyName,
+                  subtitle: watermarkSubtitle,
                   position: watermarkPosition,
                   opacity: 0.92,
                 });
@@ -500,7 +615,7 @@ export function PropertyForm({
         setIsUploading(false);
       }
     },
-    [user?.id, applyWatermark, watermarkCompany, watermarkPosition]
+    [user?.id, applyWatermark, watermarkCompany, watermarkSubtitle, watermarkPosition, tenantName]
   );
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1082,11 +1197,13 @@ export function PropertyForm({
                   onDrop={handleDrop}
                   onImageUpload={handleImageUpload}
                   applyWatermark={applyWatermark}
-                  setApplyWatermark={setApplyWatermark}
+                  setApplyWatermark={handleSetApplyWatermark}
                   watermarkCompany={watermarkCompany}
-                  setWatermarkCompany={setWatermarkCompany}
+                  setWatermarkCompany={handleSetWatermarkCompany}
+                  watermarkSubtitle={watermarkSubtitle}
+                  setWatermarkSubtitle={handleSetWatermarkSubtitle}
                   watermarkPosition={watermarkPosition}
-                  setWatermarkPosition={setWatermarkPosition}
+                  setWatermarkPosition={handleSetWatermarkPosition}
                 />
               </div>
             </div>

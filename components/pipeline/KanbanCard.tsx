@@ -18,6 +18,7 @@ import { Draggable } from "@hello-pangea/dnd";
 import { Deal, Company, Contact } from "@/lib/db";
 import { getDealStaleInfo, getWhatsAppRescueUrl } from "@/lib/lead-health";
 import { formatCurrencyBRL, cn } from "@/lib/utils";
+import { useAuth } from "@/providers/auth-provider";
 
 export interface KanbanCardProps {
   deal: Deal;
@@ -38,9 +39,10 @@ export const KanbanCard = memo(function KanbanCard({
   onDelete,
   onReactivate,
 }: KanbanCardProps) {
+  const { tenantName } = useAuth();
   const staleInfo = getDealStaleInfo(deal);
   const rescueUrl = contact?.phone 
-    ? getWhatsAppRescueUrl(contact.phone, contact.name, deal.title)
+    ? getWhatsAppRescueUrl(contact.phone, contact.name, deal.title, tenantName)
     : null;
 
   return (

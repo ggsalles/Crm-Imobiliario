@@ -77,7 +77,7 @@ export default function DashboardPage() {
 }
 
 function DashboardContent() {
-  const { user, profile, loading: authLoading } = useAuth();
+  const { user, profile, tenantName, loading: authLoading } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -615,7 +615,7 @@ function DashboardContent() {
                         const staleInfo = getDealStaleInfo(deal);
                         const contact = contactsMap.get(deal.contactId);
                         const rescueUrl = contact?.phone 
-                          ? getWhatsAppRescueUrl(contact.phone, contact.name, deal.title)
+                          ? getWhatsAppRescueUrl(contact.phone, contact.name, deal.title, tenantName)
                           : null;
 
                         return (

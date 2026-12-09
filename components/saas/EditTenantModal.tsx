@@ -146,7 +146,7 @@ export function EditTenantModal({ isOpen, onClose, tenant, onSuccess }: EditTena
                 required
                 value={formData.name}
                 onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
-                placeholder="Ex: Nando Imobiliária"
+                placeholder="Ex: Horizonte Imóveis"
                 className="w-full pl-9 pr-3 py-2 bg-muted/30 border border-border rounded-lg text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:outline-none font-medium"
               />
             </div>

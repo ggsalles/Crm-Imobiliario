@@ -36,6 +36,8 @@ export interface PropertyMediaUploaderProps {
   setApplyWatermark?: (val: boolean) => void;
   watermarkCompany?: string;
   setWatermarkCompany?: (val: string) => void;
+  watermarkSubtitle?: string;
+  setWatermarkSubtitle?: (val: string) => void;
   watermarkPosition?: 'center' | 'bottom-right' | 'bottom-left' | 'top-right';
   setWatermarkPosition?: (val: 'center' | 'bottom-right' | 'bottom-left' | 'top-right') => void;
 }
@@ -54,11 +56,18 @@ export function PropertyMediaUploader({
   onImageUpload,
   applyWatermark = true,
   setApplyWatermark,
-  watermarkCompany = "Chiarelli",
+  watermarkCompany = "",
   setWatermarkCompany,
+  watermarkSubtitle = "IMÓVEIS",
+  setWatermarkSubtitle,
   watermarkPosition = "center",
   setWatermarkPosition,
 }: PropertyMediaUploaderProps) {
+  const displayCompany = watermarkCompany.trim() || "Sua Imobiliária";
+  const displaySubtitle = watermarkSubtitle.trim();
+  const watermarkPreviewText = displaySubtitle
+    ? `${displayCompany} ${displaySubtitle.toUpperCase()}`
+    : displayCompany;
   const [showWatermarkConfig, setShowWatermarkConfig] = useState(false);
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedIndices, setSelectedIndices] = useState<number[]>([]);
@@ -149,13 +158,15 @@ export function PropertyMediaUploader({
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-foreground">Marca d&apos;Água Chiarelli Imóveis</span>
+              <span className="text-xs font-bold text-foreground">
+                Marca d&apos;Água {displayCompany}
+              </span>
               <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 text-[9px] font-black uppercase tracking-wider">
                 Automática
               </span>
             </div>
             <p className="text-[10px] text-muted-foreground">
-              Aplica a tipografia oficial centralizada (&ldquo;Chiarelli IMÓVEIS&rdquo;) diretamente sobre as fotos
+              Aplica a tipografia oficial (&ldquo;{watermarkPreviewText}&rdquo;) diretamente sobre as fotos
             </p>
           </div>
         </div>
@@ -189,7 +200,7 @@ export function PropertyMediaUploader({
 
       {/* Watermark Config Panel (Collapsible) */}
       {showWatermarkConfig && applyWatermark && (
-        <div className="p-3.5 bg-background border border-primary/20 rounded-2xl grid grid-cols-1 sm:grid-cols-2 gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="p-3.5 bg-background border border-primary/20 rounded-2xl grid grid-cols-1 sm:grid-cols-3 gap-3 animate-in fade-in slide-in-from-top-2 duration-200">
           <div>
             <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest pl-1">
               Nome da Marca / Imobiliária
@@ -198,7 +209,20 @@ export function PropertyMediaUploader({
               type="text"
               value={watermarkCompany}
               onChange={(e) => setWatermarkCompany && setWatermarkCompany(e.target.value)}
-              placeholder="Ex: Chiarelli"
+              placeholder="Ex: Sua Imobiliária"
+              className="w-full mt-1 px-3 py-1.5 bg-muted/20 border border-border rounded-xl text-xs font-semibold text-foreground focus:ring-2 focus:ring-primary/20 outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest pl-1">
+              Subtítulo (Opcional)
+            </label>
+            <input
+              type="text"
+              value={watermarkSubtitle}
+              onChange={(e) => setWatermarkSubtitle && setWatermarkSubtitle(e.target.value)}
+              placeholder="Ex: IMÓVEIS"
               className="w-full mt-1 px-3 py-1.5 bg-muted/20 border border-border rounded-xl text-xs font-semibold text-foreground focus:ring-2 focus:ring-primary/20 outline-none"
             />
           </div>
@@ -270,8 +294,8 @@ export function PropertyMediaUploader({
           Clique ou arraste fotos aqui
         </h4>
         <p className="text-[10px] text-muted-foreground font-medium uppercase tracking-widest mt-2">
-          {applyWatermark 
-            ? `Marca d'água "${watermarkCompany || "Chiarelli"}" será aplicada automaticamente • Máximo 10MB`
+          {applyWatermark
+            ? `Marca d'água "${watermarkPreviewText}" será aplicada automaticamente • Máximo 10MB`
             : "Suporta múltiplos arquivos • Máximo 10MB por foto"
           }
         </p>

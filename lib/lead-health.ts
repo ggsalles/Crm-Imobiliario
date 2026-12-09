@@ -98,14 +98,21 @@ export function getDealStaleInfo(deal: Deal): StaleLeadInfo {
 /**
  * Generates an instant WhatsApp contact URL with pre-crafted rescue message.
  */
-export function getWhatsAppRescueUrl(phone?: string, contactName?: string, dealTitle?: string): string | null {
+export function getWhatsAppRescueUrl(
+  phone?: string,
+  contactName?: string,
+  dealTitle?: string,
+  companyName?: string
+): string | null {
   if (!phone) return null;
   const cleanPhone = phone.replace(/\D/g, '');
   if (!cleanPhone) return null;
   const fullPhone = cleanPhone.length <= 11 ? `55${cleanPhone}` : cleanPhone;
   const firstName = contactName ? contactName.trim().split(' ')[0] : 'Olá';
+  const cleanCompany = (companyName || '').trim();
+  const senderLabel = cleanCompany ? `da ${cleanCompany}` : 'da nossa equipe';
   
-  const text = `Olá ${firstName}, tudo bem? Aqui é da Nando Imobiliária. Passando para retomar nosso contato sobre "${dealTitle || 'seu interesse em imóveis'}". Surgiu alguma novidade ou dúvida que possamos te ajudar a avançar?`;
+  const text = `Olá ${firstName}, tudo bem? Aqui é ${senderLabel}. Passando para retomar nosso contato sobre "${dealTitle || 'seu interesse em imóveis'}". Surgiu alguma novidade ou dúvida que possamos te ajudar a avançar?`;
   
   return `https://wa.me/${fullPhone}?text=${encodeURIComponent(text)}`;
 }
