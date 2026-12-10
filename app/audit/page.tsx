@@ -4,7 +4,6 @@ import { Sidebar } from "@/components/sidebar";
 import { useAuth } from "@/providers/auth-provider";
 import { isPlatformAdmin } from "@/lib/constants";
 import { getTenants } from "@/lib/db";
-import { supabase } from "@/lib/supabase";
 import { apiClient } from "@/lib/api-client";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
@@ -20,7 +19,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { safeGetItem, safeJsonParse } from "@/lib/safe-storage";
 
 import { AuditLogItem } from "@/components/audit/types";
 import { AuditStatsCards } from "@/components/audit/AuditStatsCards";
@@ -38,9 +36,9 @@ export default function AuditPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Filters
+  // Filters (inicia sincronizado com a imobiliária ativa no menu lateral)
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedTenant, setSelectedTenant] = useState<string>("all");
+  const [selectedTenant, setSelectedTenant] = useState<string>("");
   const [selectedSeverity, setSelectedSeverity] = useState<string>("all");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedDateRange, setSelectedDateRange] = useState<string>("30d");
@@ -87,16 +85,30 @@ export default function AuditPage() {
     return map;
   }, [tenants]);
 
+  // Sincroniza automaticamente o filtro com a imobiliária ativa selecionada no menu lateral
+  useEffect(() => {
+    if (profile?.tenantId) {
+      setSelectedTenant(profile.tenantId);
+    } else if (!authLoading && isMaster && !selectedTenant) {
+      setSelectedTenant("all");
+    }
+  }, [profile?.tenantId, authLoading, isMaster, selectedTenant]);
+
   // Fetch logs
   const fetchLogs = useCallback(async (isSilent = false) => {
+    const effectiveTenant = selectedTenant || profile?.tenantId || "";
+    if (!effectiveTenant) return;
+
     if (!isSilent) setLoading(true);
     else setRefreshing(true);
 
     try {
       const params = new URLSearchParams();
-      if (isMaster && selectedTenant !== "all") {
-        params.set("tenantId", selectedTenant);
-      } else if (!isMaster && profile?.tenantId) {
+      if (isMaster) {
+        if (effectiveTenant !== "all") {
+          params.set("tenantId", effectiveTenant);
+        }
+      } else if (profile?.tenantId) {
         params.set("tenantId", profile.tenantId);
       }
 
@@ -116,17 +128,19 @@ export default function AuditPage() {
     }
   }, [isMaster, selectedTenant, profile?.tenantId, user]);
 
-  // Clear audit logs handler
+  // Clear audit logs handler (isolamento estrito por imobiliária)
   const handleClearAuditLogs = useCallback(async () => {
+    if (!selectedTenant || selectedTenant === "all") {
+      toast.error("Selecione uma imobiliária específica antes de limpar os logs.");
+      return;
+    }
+
     setIsClearing(true);
     try {
-      const url = isMaster && selectedTenant && selectedTenant !== 'all'
-        ? `/api/audit?tenantId=${selectedTenant}`
-        : `/api/audit`;
-
+      const url = `/api/audit?tenantId=${encodeURIComponent(selectedTenant)}`;
       await apiClient.delete(url);
 
-      toast.success("Tabela de logs de auditoria limpa com sucesso!");
+      toast.success("Logs de auditoria da imobiliária selecionada limpos com sucesso!");
       setIsClearModalOpen(false);
       await fetchLogs(true);
     } catch (err: any) {
@@ -134,7 +148,7 @@ export default function AuditPage() {
     } finally {
       setIsClearing(false);
     }
-  }, [isMaster, selectedTenant, fetchLogs]);
+  }, [selectedTenant, fetchLogs]);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -384,9 +398,20 @@ export default function AuditPage() {
 
               {isMaster && (
                 <button
-                  onClick={() => setIsClearModalOpen(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/30 transition-all shadow-xs cursor-pointer"
-                  title="Limpar registros de auditoria (Exclusivo Master)"
+                  onClick={() => {
+                    if (!selectedTenant || selectedTenant === "all") {
+                      toast.info("Selecione uma imobiliária específica no filtro para limpar apenas os logs dela.");
+                      return;
+                    }
+                    setIsClearModalOpen(true);
+                  }}
+                  disabled={!selectedTenant || selectedTenant === "all"}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/30 transition-all shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  title={
+                    !selectedTenant || selectedTenant === "all"
+                      ? "Selecione uma imobiliária específica para limpar apenas os logs dela"
+                      : "Limpar registros de auditoria da imobiliária selecionada"
+                  }
                 >
                   <Trash2 className="w-3 h-3" />
                   Limpar Logs
@@ -528,6 +553,7 @@ export default function AuditPage() {
         onConfirm={handleClearAuditLogs}
         isClearing={isClearing}
         totalLogsCount={logs.length}
+        targetTenantName={selectedTenant ? tenantMap[selectedTenant] || selectedTenant : undefined}
       />
     </div>
   );

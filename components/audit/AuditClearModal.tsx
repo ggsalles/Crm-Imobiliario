@@ -8,6 +8,7 @@ interface AuditClearModalProps {
   onConfirm: () => void;
   isClearing: boolean;
   totalLogsCount: number;
+  targetTenantName?: string;
 }
 
 export function AuditClearModal({
@@ -15,7 +16,8 @@ export function AuditClearModal({
   onClose,
   onConfirm,
   isClearing,
-  totalLogsCount
+  totalLogsCount,
+  targetTenantName
 }: AuditClearModalProps) {
   if (!isOpen) return null;
 
@@ -29,9 +31,10 @@ export function AuditClearModal({
         <div className="text-center space-y-1.5">
           <h3 className="text-base font-bold text-foreground">Limpar Histórico de Auditoria?</h3>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            Esta ação apagará permanentemente todos os registros de log da tabela de auditoria ({totalLogsCount} registros no total).
+            Esta ação apagará permanentemente os registros de auditoria apenas da imobiliária{" "}
+            <strong className="text-foreground">{targetTenantName || "selecionada"}</strong> ({totalLogsCount} registros exibidos).
             <br /><br />
-            <span className="font-semibold text-foreground">Nota:</span> Seus contatos, negócios no funil, imóveis e notas de clientes não serão afetados — apenas o histórico de acessos e operações será limpo.
+            <span className="font-semibold text-foreground">Isolamento garantido:</span> Nenhuma outra imobiliária será afetada, e contatos, negócios e imóveis continuam intactos.
           </p>
         </div>
 
@@ -59,7 +62,7 @@ export function AuditClearModal({
             ) : (
               <>
                 <Trash2 className="w-3.5 h-3.5" />
-                Sim, Limpar Tudo
+                Sim, Limpar Esta Empresa
               </>
             )}
           </button>

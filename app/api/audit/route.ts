@@ -11,32 +11,32 @@ const supabaseServiceKey = SUPABASE_SERVICE_ROLE_KEY;
 
 export const dynamic = 'force-dynamic';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function verifyAuditUserStrict(req: NextRequest): Promise<{ id: string; email?: string } | null> {
+  const rawHeader = req.headers.get('Authorization');
+  const token = (rawHeader?.startsWith('Bearer ') ? rawHeader.substring(7) : '').trim();
+  if (!token) return null;
+
+  try {
+    const verifyClient = createClient(supabaseUrl, supabaseServiceKey || supabaseAnonKey, {
+      auth: { persistSession: false }
+    });
+    const { data, error } = await verifyClient.auth.getUser(token);
+    if (error || !data?.user?.id) return null;
+    return {
+      id: data.user.id,
+      email: data.user.email || undefined
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(req: NextRequest) {
   try {
     const supabase = getSupabase(req);
-    let authUser = getAuthenticatedUser(req);
-
-    if (!authUser || !authUser.id) {
-      const rawHeader = req.headers.get('Authorization');
-      const token = (rawHeader?.startsWith('Bearer ') ? rawHeader.substring(7) : '').trim();
-      if (token) {
-        try {
-          const parts = token.split('.');
-          if (parts.length === 3) {
-            const payloadBase64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-            const payloadJson = Buffer.from(payloadBase64, 'base64').toString('utf-8');
-            const payload = safeJsonParse<any>(payloadJson);
-            if (payload?.sub) {
-              authUser = {
-                id: payload.sub,
-                email: payload.email,
-                role: payload.role
-              };
-            }
-          }
-        } catch {}
-      }
-    }
+    const authUser = await verifyAuditUserStrict(req);
 
     if (!authUser || !authUser.id) {
       return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
@@ -62,12 +62,12 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const requestedTenantId = searchParams.get('tenantId');
+    const requestedTenantId = searchParams.get('tenantId')?.trim() || '';
     const actionFilter = searchParams.get('action');
     const severityFilter = searchParams.get('severity');
     const userIdFilter = searchParams.get('userId');
     const limitParam = parseInt(searchParams.get('limit') || '150', 10);
-    const limit = Math.min(Math.max(limitParam, 1), 500);
+    const limit = Math.min(Math.max(Number.isFinite(limitParam) ? limitParam : 150, 1), 500);
 
     let query = supabase
       .from('timeline')
@@ -76,20 +76,58 @@ export async function GET(req: NextRequest) {
       .order('created_at', { ascending: false })
       .limit(limit);
 
-    // Tenant scoping
+    // Isolamento estrito por imobiliária (fail-closed)
     if (isMaster) {
       if (requestedTenantId && requestedTenantId !== 'all') {
+        if (!UUID_REGEX.test(requestedTenantId)) {
+          return NextResponse.json({ error: 'Identificador de imobiliária inválido.' }, { status: 400 });
+        }
         query = query.eq('tenant_id', requestedTenantId);
       }
     } else {
-      // Tenant Admin is strictly scoped to their tenant
-      const activeTenantId = userProfile?.tenant_id;
-      if (activeTenantId) {
-        query = query.eq('tenant_id', activeTenantId);
+      const allowedTenants = new Set<string>();
+      if (userProfile?.tenant_id && UUID_REGEX.test(userProfile.tenant_id)) {
+        allowedTenants.add(userProfile.tenant_id);
       }
+
+      const { data: assocs } = await supabase
+        .from('profile_tenants')
+        .select('tenant_id')
+        .eq('profile_id', authUser.id);
+      if (Array.isArray(assocs)) {
+        for (const a of assocs) {
+          if (a?.tenant_id && UUID_REGEX.test(a.tenant_id)) {
+            allowedTenants.add(a.tenant_id);
+          }
+        }
+      }
+
+      let scopedTenantId: string | null = null;
+      if (requestedTenantId && requestedTenantId !== 'all' && allowedTenants.has(requestedTenantId)) {
+        scopedTenantId = requestedTenantId;
+      } else if (userProfile?.tenant_id && allowedTenants.has(userProfile.tenant_id)) {
+        scopedTenantId = userProfile.tenant_id;
+      } else if (allowedTenants.size > 0) {
+        scopedTenantId = Array.from(allowedTenants)[0];
+      }
+
+      // Fail-closed: nunca consultar sem tenant_id para usuários não-master
+      if (!scopedTenantId) {
+        return NextResponse.json({
+          logs: [],
+          isMaster: false,
+          isTenantAdmin,
+          total: 0
+        });
+      }
+
+      query = query.eq('tenant_id', scopedTenantId);
     }
 
     if (userIdFilter && userIdFilter !== 'all') {
+      if (!UUID_REGEX.test(userIdFilter)) {
+        return NextResponse.json({ error: 'Filtro de usuário inválido.' }, { status: 400 });
+      }
       query = query.eq('created_by', userIdFilter);
     }
 
@@ -100,7 +138,6 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: logsError.message }, { status: 500 });
     }
 
-    // Optional post-filter for JSON metadata fields like action or severity
     let filteredLogs = logs || [];
 
     // Shielding: Non-master administrators should never see platform master actions
@@ -270,7 +307,7 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const supabase = getSupabase(req);
-    const authUser = getAuthenticatedUser(req);
+    const authUser = await verifyAuditUserStrict(req);
 
     if (!authUser || !authUser.id) {
       return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
@@ -290,30 +327,24 @@ export async function DELETE(req: NextRequest) {
 
     if (!isMaster) {
       return NextResponse.json({ 
-        error: 'Acesso restrito. Apenas o usuário master da plataforma (ggsalles) tem permissão para limpar a auditoria.' 
+        error: 'Acesso restrito. Apenas o usuário master da plataforma tem permissão para limpar a auditoria.' 
       }, { status: 403 });
     }
 
     const { searchParams } = new URL(req.url);
-    const requestedTenantId = searchParams.get('tenantId');
+    const requestedTenantId = searchParams.get('tenantId')?.trim() || '';
 
-    let deleteQuery = supabase
-      .from('timeline')
-      .delete()
-      .eq('category', 'audit');
-
-    if (isMaster) {
-      if (requestedTenantId && requestedTenantId !== 'all') {
-        deleteQuery = deleteQuery.or(`tenant_id.eq.${requestedTenantId},tenant_id.eq.11111111-1111-1111-1111-111111111111`);
-      }
-    } else {
-      const activeTenantId = userProfile?.tenant_id;
-      if (activeTenantId) {
-        deleteQuery = deleteQuery.or(`tenant_id.eq.${activeTenantId},tenant_id.eq.11111111-1111-1111-1111-111111111111`);
-      }
+    if (!requestedTenantId || requestedTenantId === 'all' || !UUID_REGEX.test(requestedTenantId)) {
+      return NextResponse.json({
+        error: 'Limpeza global bloqueada por segurança. Selecione uma imobiliária específica para limpar apenas os logs dela.'
+      }, { status: 400 });
     }
 
-    const { error: deleteErr, count } = await deleteQuery;
+    const { error: deleteErr, count } = await supabase
+      .from('timeline')
+      .delete({ count: 'exact' })
+      .eq('category', 'audit')
+      .eq('tenant_id', requestedTenantId);
 
     if (deleteErr) {
       console.error('[API/Audit] Erro ao limpar logs:', deleteErr);
@@ -322,7 +353,7 @@ export async function DELETE(req: NextRequest) {
 
     return NextResponse.json({ 
       success: true, 
-      message: 'Logs de auditoria excluídos com sucesso.',
+      message: 'Logs de auditoria da imobiliária selecionada excluídos com sucesso.',
       count
     });
   } catch (error: any) {
