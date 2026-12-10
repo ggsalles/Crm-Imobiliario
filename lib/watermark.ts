@@ -14,13 +14,36 @@ export interface WatermarkOptions {
 }
 
 /**
- * Deriva automaticamente o nome principal e subtítulo da marca d'água
- * a partir do nome oficial da imobiliária (tenant) logada.
+ * Mapeamento de marca comercial oficial para imobiliárias cujo nome na marca d'água
+ * difere do nome cadastrado no tenant (ex: Nando Imóveis -> Chiarelli IMÓVEIS).
  */
-export function deriveWatermarkBrand(tenantName?: string): { companyName: string; subtitle: string } {
+const TENANT_WATERMARK_OVERRIDES: Record<string, { companyName: string; subtitle: string }> = {
+  'c177f8cd-71b6-4bdc-a26d-4d26af076b4f': {
+    companyName: 'Chiarelli',
+    subtitle: 'IMÓVEIS',
+  },
+};
+
+/**
+ * Deriva automaticamente o nome principal e subtítulo da marca d'água
+ * a partir do tenantId / nome oficial da imobiliária (tenant) logada.
+ */
+export function deriveWatermarkBrand(
+  tenantName?: string,
+  tenantId?: string
+): { companyName: string; subtitle: string } {
+  const cleanId = (tenantId || '').trim().toLowerCase();
+  if (cleanId && TENANT_WATERMARK_OVERRIDES[cleanId]) {
+    return TENANT_WATERMARK_OVERRIDES[cleanId];
+  }
+
   const clean = (tenantName || '').trim().replace(/\s+/g, ' ');
   if (!clean) {
     return { companyName: 'Sua Imobiliária', subtitle: 'IMÓVEIS' };
+  }
+
+  if (/^nando\b/i.test(clean)) {
+    return { companyName: 'Chiarelli', subtitle: 'IMÓVEIS' };
   }
 
   const imoveisMatch = clean.match(/^(.+?)\s+(im[oó]veis)$/i);

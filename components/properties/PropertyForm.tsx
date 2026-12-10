@@ -257,7 +257,7 @@ export function PropertyForm({
   );
 
   useEffect(() => {
-    const derived = deriveWatermarkBrand(tenantName);
+    const derived = deriveWatermarkBrand(tenantName, activeTenantId);
     const storageKey = `crm_wm_cfg_${activeTenantId}`;
     let loaded = false;
 
@@ -575,7 +575,7 @@ export function PropertyForm({
             let fileToUpload = file;
             if (applyWatermark) {
               try {
-                const derivedBrand = deriveWatermarkBrand(tenantName);
+                const derivedBrand = deriveWatermarkBrand(tenantName, activeTenantId);
                 fileToUpload = await applyWatermarkToImage(file, {
                   companyName: watermarkCompany.trim() || derivedBrand.companyName,
                   subtitle: watermarkSubtitle,
@@ -615,7 +615,7 @@ export function PropertyForm({
         setIsUploading(false);
       }
     },
-    [user?.id, applyWatermark, watermarkCompany, watermarkSubtitle, watermarkPosition, tenantName]
+    [user?.id, applyWatermark, watermarkCompany, watermarkSubtitle, watermarkPosition, tenantName, activeTenantId]
   );
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
