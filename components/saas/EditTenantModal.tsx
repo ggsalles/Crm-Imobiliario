@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { X, Building2, MapPin, Phone, Mail, FileText, Loader2, Check } from 'lucide-react';
-import { Tenant } from '@/lib/db';
+import { Tenant, invalidateTenantsCache, forceDataResync } from '@/lib/db';
 import { toast } from 'sonner';
 import { recordAuditEvent } from '@/lib/audit';
 import { apiClient } from '@/lib/api-client';
@@ -79,6 +79,11 @@ export function EditTenantModal({ isOpen, onClose, tenant, onSuccess }: EditTena
     setIsSaving(true);
     try {
       await apiClient.put(`/api/tenants?id=${tenant.id}`, formData);
+      invalidateTenantsCache();
+      forceDataResync();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('saas-billing-updated'));
+      }
 
       toast.success('Cadastro da empresa atualizado com sucesso!');
       recordAuditEvent({

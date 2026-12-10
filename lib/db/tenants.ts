@@ -17,7 +17,8 @@ export async function getTenants(forceRefresh = false): Promise<Tenant[]> {
     return cachedTenants;
   }
   try {
-    const data = await apiFetch('/api/tenants');
+    const url = forceRefresh ? `/api/tenants?t=${Date.now()}` : '/api/tenants';
+    const data = await apiFetch(url);
     const tenantsList = (data || []) as Tenant[];
     const result = tenantsList.map((t: any) => {
       if (t && t.id === DEFAULT_TENANT_ID) {

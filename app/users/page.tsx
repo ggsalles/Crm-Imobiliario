@@ -93,9 +93,9 @@ export default function UsersPage() {
   const isAdmin = profile?.role === 'Admin';
   const isPlatformAdmin = checkPlatformAdmin(profile?.email);
 
-  const fetchTenants = useCallback(async () => {
+  const fetchTenants = useCallback(async (forceRefresh = false) => {
     try {
-      const data = await getTenants();
+      const data = await getTenants(forceRefresh);
       setTenants(data);
     } catch (err) {
       console.error("Erro ao carregar inquilinos:", err);
@@ -609,7 +609,7 @@ export default function UsersPage() {
                   });
                   setNewTenantName("");
                   toast.success("Novo Inquilino cadastrado com sucesso!");
-                  fetchTenants();
+                  fetchTenants(true);
                 } catch (err: any) {
                   toast.error("Erro ao cadastrar inquilino: " + err.message);
                 } finally {
@@ -619,7 +619,7 @@ export default function UsersPage() {
               onQuickUpdateLimit={handleQuickUpdateLimit}
               onSelectTenant={(id) => setSelectedTenantFilter(id)}
               onEditTenant={(t) => setEditingTenantForModal(t)}
-              onRefreshTenants={fetchTenants}
+              onRefreshTenants={() => fetchTenants(true)}
             />
           )}
 
@@ -731,7 +731,7 @@ export default function UsersPage() {
           onClose={() => setEditingTenantForModal(null)}
           tenant={editingTenantForModal}
           onSuccess={() => {
-            fetchTenants();
+            fetchTenants(true);
           }}
         />
 

@@ -189,9 +189,9 @@ function SidebarContent({ pathname, setIsMobileMenuOpen, logout, profile, change
   }, [pathname, currentTab]);
 
   useEffect(() => {
-    async function loadTenants() {
+    async function loadTenants(forceRefresh = false) {
       try {
-        const allTenants = await getTenants();
+        const allTenants = await getTenants(forceRefresh);
         if (profile) {
           const safeTenants = Array.isArray(allTenants) ? allTenants : [];
           const isPlatform = isPlatformAdmin(profile.email);
@@ -212,7 +212,7 @@ function SidebarContent({ pathname, setIsMobileMenuOpen, logout, profile, change
 
     const handleBillingUpdate = () => {
       if (profile) {
-        loadTenants();
+        loadTenants(true);
       }
     };
     window.addEventListener('saas-billing-updated', handleBillingUpdate);

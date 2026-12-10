@@ -361,16 +361,42 @@ export async function PATCH(req: NextRequest) {
       delete updatePayload.extraAdminPrice;
     }
 
-    // Update Supabase native record
+    // Update Supabase native record (filtra apenas colunas realmente existentes na tabela tenants)
     if (Object.keys(updatePayload).length > 0) {
       updatePayload.updated_at = new Date().toISOString();
-      const { error } = await supabase
-        .from('tenants')
-        .update(updatePayload)
-        .eq('id', id);
 
-      if (error) {
-        console.warn("[API/Tenants] Notice on update:", error.message);
+      const { data: existingRow, error: fetchErr } = await supabase
+        .from('tenants')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle();
+
+      if (fetchErr) {
+        console.error("[API/Tenants] Erro ao verificar tenant antes do update:", fetchErr.message);
+        return NextResponse.json({ error: `Erro ao localizar imobiliária: ${fetchErr.message}` }, { status: 500 });
+      }
+
+      let safePayload: Record<string, any> = { ...updatePayload };
+      if (existingRow && typeof existingRow === 'object') {
+        const validColumns = new Set(Object.keys(existingRow));
+        safePayload = {};
+        for (const [k, v] of Object.entries(updatePayload)) {
+          if (validColumns.has(k)) {
+            safePayload[k] = v;
+          }
+        }
+      }
+
+      if (Object.keys(safePayload).length > 0) {
+        const { error } = await supabase
+          .from('tenants')
+          .update(safePayload)
+          .eq('id', id);
+
+        if (error) {
+          console.error("[API/Tenants] Erro ao atualizar tenant:", error.message);
+          return NextResponse.json({ error: `Falha ao salvar alteração da imobiliária: ${error.message}` }, { status: 500 });
+        }
       }
     }
 
